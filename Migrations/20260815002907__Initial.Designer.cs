@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace DentalLab.Api.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
-    [Migration("20260731213047__Initial")]
+    [Migration("20260815002907__Initial")]
     partial class _Initial
     {
         /// <inheritdoc />
