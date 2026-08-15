@@ -14,8 +14,8 @@ WORKDIR /app
 COPY --from=build /app/publish .
 RUN mkdir -p /app/uploads
 
-EXPOSE 8080
+EXPOSE 8090
 
-ENV ASPNETCORE_URLS=http://+:8080
+ENV ASPNETCORE_URLS=http://+:8090
 
 ENTRYPOINT ["dotnet", "DentalLab.Api.dll"]
