@@ -73,10 +73,9 @@ public class BlogRepository : IBlogRepository
         return await _context.BlogPosts
             .Include(b => b.Author)
             .Include(b => b.Attachments)
-            .Where(b => b.AuthorId == authorId)
+            .Where(b => b.AuthorId == authorId && b.Status == BlogPostStatus.Approved) 
             .ToListAsync();
     }
-
     public async Task<List<Notification>> GetNotificationsByRecipientIdAsync(int recipientId)
     {
         return await _context.Notifications
@@ -195,10 +194,43 @@ public class BlogRepository : IBlogRepository
 
     public async Task<bool> DeleteDoctorPostAsync(int postId)
     {
-        var post = await _context.BlogPosts.FindAsync(postId);
-        if (post == null) return false;
+        // 1. فك ارتباط الإشعارات بالمنشور (تصفير BlogPostId) للحفاظ على الإشعار في السجل وتجنب خطأ المفتاح الأجنبي
+        await _context.Notifications
+            .Where(n => n.BlogPostId == postId)
+            .ExecuteUpdateAsync(s => s.SetProperty(n => n.BlogPostId, (int?)null));
+
+        // 2. حذف كافة المرفقات المرتبطة بالمنشور من جدول FileResource
+        await _context.FileResources
+            .Where(f => f.BlogPostId == postId)
+            .ExecuteDeleteAsync();
+
+        // 3. حذف المنشور من قاعدة البيانات
+        int deletedRows = await _context.BlogPosts
+            .Where(b => b.Id == postId)
+            .ExecuteDeleteAsync();
+
+        return deletedRows > 0;
+    }
+    public async Task<IEnumerable<Notification>> GetNotificationsByBlogPostIdAsync(int postId)
+    {
+        return await _context.Notifications
+            .Where(n => n.BlogPostId == postId)
+            .ToListAsync();
+    }
+    public async Task<bool> DeleteAsync(BlogPost post)
+    {
+        if (post.Attachments.Any())
+        {
+            _context.FileResources.RemoveRange(post.Attachments);
+        }
 
         _context.BlogPosts.Remove(post);
         return await _context.SaveChangesAsync() > 0;
+    }
+    public async Task<BlogPost?> GetByIdAsync(int id)
+    {
+        return await _context.BlogPosts
+            .Include(p => p.Attachments)
+            .FirstOrDefaultAsync(p => p.Id == id);
     }
 }

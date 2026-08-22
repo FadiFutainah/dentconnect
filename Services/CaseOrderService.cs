@@ -140,9 +140,9 @@ namespace DentalLab.Api.Services
         }
 
         public async Task<CaseOrderItemResponseDto> AddItemToOrderAsync(
-     int orderId,
-     CaseOrderItemDto itemDto,
-     int dentistId)
+      int orderId,
+      CaseOrderItemDto itemDto,
+      int dentistId)
         {
             var order = await _repo.GetOrderByIdAsync(orderId);
 
@@ -167,6 +167,13 @@ namespace DentalLab.Api.Services
 
             order.EstimatedPrice = (order.EstimatedPrice ?? 0) + itemTotal;
 
+            if (!string.IsNullOrWhiteSpace(itemDto.Notes))
+            {
+                order.Notes = string.IsNullOrWhiteSpace(order.Notes)
+                    ? itemDto.Notes
+                    : $"{order.Notes}\n{itemDto.Notes}";
+            }
+
             await _repo.UpdateOrderAsync(order);
 
             return new CaseOrderItemResponseDto
@@ -176,7 +183,7 @@ namespace DentalLab.Api.Services
                 Status = order.Status.ToString(),
                 CompensationType = itemDto.CompensationType,
                 ToothNumbers = itemDto.ToothNumbers,
-
+                Notes = order.Notes 
             };
         }
 
@@ -355,6 +362,7 @@ namespace DentalLab.Api.Services
                     }).ToList() ?? new List<PatientFileResponseDto>()
             }).ToList();
         }
+
         //
         public async Task<object> BindExistingPatientToOrderAsync(int caseOrderId, int patientId)
         {
@@ -558,11 +566,15 @@ namespace DentalLab.Api.Services
 
                 await _repo.UpdateOrderAsync(order);
 
+             
+                var lab = await _repo.GetLabByIdAsync(labId);
+                int targetUserId = lab != null ? lab.UserId : labId;
+
                 string alertText = $"قام الطبيب بتعديل الطلبية رقم ({caseOrderId}) وإضافة عناصر تعويضية جديدة، بانتظار مراجعتكم وتحديد السعر النهائي.";
 
                 var notification = new Notification
                 {
-                    RecipientId = labId,
+                    RecipientId = targetUserId, // تم التعديل لاستخدام UserId
                     Message = alertText,
                     Type = NotificationType.StatusChanged,
                     IsRead = false,
@@ -575,7 +587,8 @@ namespace DentalLab.Api.Services
 
                 await _hubContext.Clients.Group(labGroupId).SendAsync("ReceiveOrderNotification", alertText);
 
-                await _hubContext.Clients.User(labId.ToString()).SendAsync("ReceiveOrderNotification", alertText);
+                await _hubContext.Clients.User(targetUserId.ToString()).SendAsync("ReceiveOrderNotification", alertText);
+                // ==========================================
 
                 return (true, null);
             }
@@ -584,63 +597,67 @@ namespace DentalLab.Api.Services
                 return (false, $"حدث خطأ داخلي أثناء معالجة التعديلات والإرسال: {ex.Message}");
             }
         }
+
+
         public async Task<(bool Success, string? Message, decimal RefundAmount)> CancelAndProcessOrderAsync(int caseOrderId, int labId, CancelCaseOrderDto dto)
-{
-    var order = await _repo.GetOrderByIdAsync(caseOrderId);
-    if (order == null) 
-        return (false, "طلب التعويض غير موجود.", 0);
-
-    if (order.AssignedLabId != labId)
-        return (false, "هذه الطلبية لا تنتمي للمخبر المحدّد.", 0);
-
-    try
-    {
-        var timeElapsed = DateTime.UtcNow - order.CreatedAt;
-        decimal estimatedPrice = order.EstimatedPrice ?? 0;
-        decimal refundAmount = 0;
-        string financialAlertMessage = "";
-
-        if (timeElapsed.TotalDays <= 1)
         {
-            refundAmount = estimatedPrice;
-            financialAlertMessage = $"تم إلغاء الطلب في غضون 24 ساعة. تم استرداد المبلغ بالكامل: $.";
+            var order = await _repo.GetOrderByIdAsync(caseOrderId);
+            if (order == null)
+                return (false, "طلب التعويض غير موجود.", 0);
+
+            if (order.AssignedLabId != labId)
+                return (false, "هذه الطلبية لا تنتمي للمخبر المحدّد.", 0);
+
+            try
+            {
+                var timeElapsed = DateTime.UtcNow - order.CreatedAt;
+                decimal estimatedPrice = order.EstimatedPrice ?? 0;
+                decimal refundAmount = 0;
+                string financialAlertMessage = "";
+
+                if (timeElapsed.TotalDays <= 1)
+                {
+                    refundAmount = estimatedPrice;
+                    financialAlertMessage = $"تم إلغاء الطلب في غضون 24 ساعة. تم استرداد المبلغ بالكامل: $.";
+                }
+                else
+                {
+                    refundAmount = estimatedPrice * 0.5m;
+                    financialAlertMessage = $"تنبيه: مضى أكثر من يوم على إنشاء الطلب، تم خصم 50% كغرامة إلغاء.  المسترد: $.";
+                }
+
+                string cleanReason = string.IsNullOrWhiteSpace(dto.CancellationReason) ? "لم يتم ذكر سبب محدد" : dto.CancellationReason;
+                string alertText = $"قام الطبيب بإلغاء الطلبية رقم ({caseOrderId}). سبب الإلغاء: {cleanReason}. {financialAlertMessage}";
+
+                var lab = await _repo.GetLabByIdAsync(labId);
+                if (lab == null) return (false, "لم يتم العثور على بيانات المخبر.", 0);
+
+                var notification = new Notification
+                {
+                    RecipientId = lab.UserId, // هنا الكود الخاص بك كان صحيحاً من البداية
+                    Message = alertText,
+                    Type = NotificationType.Cancellation,
+                    IsRead = false,
+                    CreatedAt = DateTime.UtcNow
+                };
+                await _repo.SaveNotificationAsync(notification);
+
+                var isDeleted = await _repo.DeleteOrderAsync(order);
+                if (!isDeleted) return (false, "فشل في عملية حذف الطلبية من السيرفر.", 0);
+
+                string labGroupId = $"Lab_{labId}";
+                await _hubContext.Clients.Group(labGroupId).SendAsync("ReceiveOrderNotification", alertText);
+
+                // هنا أيضاً الكود الخاص بك كان صحيحاً
+                await _hubContext.Clients.User(lab.UserId.ToString()).SendAsync("ReceiveOrderNotification", alertText);
+
+                return (true, financialAlertMessage, refundAmount);
+            }
+            catch (Exception ex)
+            {
+                return (false, $"حدث خطأ داخلي أثناء الإلغاء: {ex.Message}", 0);
+            }
         }
-        else
-        {
-            refundAmount = estimatedPrice * 0.5m;
-            financialAlertMessage = $"تنبيه: مضى أكثر من يوم على إنشاء الطلب، تم خصم 50% كغرامة إلغاء.  المسترد: $.";
-        }
-
-        string cleanReason = string.IsNullOrWhiteSpace(dto.CancellationReason) ? "لم يتم ذكر سبب محدد" : dto.CancellationReason;
-        string alertText = $"قام الطبيب بإلغاء الطلبية رقم ({caseOrderId}). سبب الإلغاء: {cleanReason}. {financialAlertMessage}";
-
-        var lab = await _repo.GetLabByIdAsync(labId); 
-        if (lab == null) return (false, "لم يتم العثور على بيانات المخبر.", 0);
-
-        var notification = new Notification
-        {
-            RecipientId = lab.UserId, 
-            Message = alertText,
-            Type = NotificationType.Cancellation,
-            IsRead = false,
-            CreatedAt = DateTime.UtcNow
-        };
-        await _repo.SaveNotificationAsync(notification);
-
-        var isDeleted = await _repo.DeleteOrderAsync(order);
-        if (!isDeleted) return (false, "فشل في عملية حذف الطلبية من السيرفر.", 0);
-
-        string labGroupId = $"Lab_{labId}";
-        await _hubContext.Clients.Group(labGroupId).SendAsync("ReceiveOrderNotification", alertText);
-        await _hubContext.Clients.User(lab.UserId.ToString()).SendAsync("ReceiveOrderNotification", alertText);
-
-        return (true, financialAlertMessage, refundAmount);
-    }
-    catch (Exception ex)
-    {
-        return (false, $"حدث خطأ داخلي أثناء الإلغاء: {ex.Message}", 0);
-    }
-}
         public async Task<CaseOrderInvoiceDto> GetOrCreateOrderInvoiceAsync(int orderId, int dentistId)
         {
             var order = await _repo.GetOrderWithItemsAsync(orderId);
@@ -969,5 +986,154 @@ namespace DentalLab.Api.Services
                 LabName = o.AssignedLab?.Description ?? (o.AssignedLabId.HasValue ? $"Lab #{o.AssignedLabId}" : null)
             }).ToList();
         }
+        public async Task<string> SendFullOrderNotificationToLabAsync(int orderId, int labId, int dentistId)
+        {
+            // 1. جلب الطلبية مع تفاصيلها وعلاقاتها (بما فيها المخبر وصاحبه إن وُجد في الـ Include)
+            var order = await _repo.GetOrderWithDetailsAsync(orderId);
+
+            if (order == null)
+                return "الطلبية غير موجودة.";
+
+            if (order.CreatedById != dentistId)
+                return "هذه الطلبية لا تخص هذا الطبيب.";
+
+            if (order.AssignedLabId != labId)
+                return "هذه الطلبية غير مرسلة لهذا المخبر.";
+
+            // 2. الحصول على معرف المستخدم الخاص بالمخبر مباشرة من علاقة الـ AssignedLab
+            // (تأكد أن جدول Lab يحتوي على حقل UserId أو أن العلاقة تضم المستخدم المرتبط بالمخبر)
+            int? labOwnerUserId = order.AssignedLab?.UserId; // إذا كان حقل UserId موجوداً في جدول Lab
+
+            if (labOwnerUserId == null)
+            {
+                // إذا لم يكن مخزناً مباشرة، يمكنك جلبه عبر استعلام من المستودع باستخدام الـ labId
+                labOwnerUserId = await _repo.GetLabOwnerUserIdAsync(labId);
+            }
+
+            if (labOwnerUserId == null)
+                return "لم يتم العثور على حساب مستخدم مرتبط بهذا المخبر.";
+
+            // 3. بناء نص الإشعار
+            var notificationMessage = $"تلقيت تفاصيل الطلبية الشاملة رقم #{order.Id} ('{order.Title}') من الطبيب.";
+
+            var notification = new Notification
+            {
+                RecipientId = labOwnerUserId.Value,
+                Type = NotificationType.InfoRequested,
+                Message = notificationMessage,
+                CreatedAt = DateTime.UtcNow
+            };
+
+            await _repo.AddNotificationAsync(notification);
+
+            var notificationPayload = new
+            {
+                notification.Id,
+                notification.Message,
+                notification.Type,
+                notification.CreatedAt,
+                OrderDetails = new
+                {
+                    order.Id,
+                    order.Title,
+                    order.Status,
+                    order.ImpressionStage,
+                    order.ImpressionType,
+                    order.Shade,
+                    order.IsTemporary,
+                    order.IsUrgent,
+                    order.DeliveryDate,
+                    order.Notes,
+                    order.HasAccessories,
+                    order.RequiredImages,
+                    order.EstimatedPrice,
+                    order.FinalPrice,
+                    order.IsPaid,
+                    order.PaidAt,
+                    order.CreatedAt,
+                    Items = order.Items.Select(item => new
+                    {
+                        item.Id,
+                        item.CompensationType,
+                        item.ToothNumbers
+                    }),
+                    order.PatientId
+                }
+            };
+
+            // 5. إرسال الإشعار عبر SignalR حصراً للمخبر المستهدف
+            await _hubContext.Clients.User(labOwnerUserId.Value.ToString())
+                .SendAsync("ReceiveOrderNotification", notificationPayload);
+
+            return "تم إرسال إشعار تفاصيل الطلبية للمخبر بنجاح.";
+        }
+
+        public async Task<(bool Success, string? Message)> SendReplyToLabAsync(int caseOrderId, int dentistUserId, ReplyToLabDto dto)
+        {
+            try
+            {
+                // 1. جلب الطلبية للتأكد من وجودها
+                var order = await _repo.GetOrderByIdAsync(caseOrderId);
+                if (order == null)
+                    return (false, "الطلبية غير موجودة.");
+
+                // 2. التأكد من أن الطبيب الذي يحاول الإرسال هو صاحب الطلبية
+                if (order.CreatedById != dentistUserId)
+                    return (false, "غير مصرح لك بإضافة ملاحظات لهذه الطلبية.");
+
+                // 3. التأكد من أن الطلبية مسندة لمخبر
+                if (order.AssignedLabId == null)
+                    return (false, "لا يمكن إرسال رد، الطلبية غير مسندة لأي مخبر بعد.");
+
+                // 4. تحديث الملاحظات (يمكنك استبدال النص أو الإضافة عليه، هنا سنقوم بالإضافة مع فاصل سطر إذا كان هناك ملاحظات سابقة)
+                if (string.IsNullOrWhiteSpace(order.Notes))
+                {
+                    order.Notes = dto.Notes;
+                }
+                else
+                {
+                    order.Notes += $"\nرد الطبيب: {dto.Notes}";
+                }
+
+                await _repo.UpdateOrderAsync(order);
+
+                // ==========================================
+                // 5. آلية الإشعار الناجحة بدقة:
+                // جلب بيانات المخبر للحصول على UserId الحقيقي
+                // ==========================================
+                var lab = await _repo.GetLabByIdAsync(order.AssignedLabId.Value);
+                if (lab == null)
+                    return (false, "لم يتم العثور على بيانات المخبر المرتبط بالطلبية.");
+
+                int targetUserId = lab.UserId;
+
+                string alertText = $"قام الطبيب بإرسال توضيح/ملاحظات جديدة للطلبية رقم ({caseOrderId}).";
+
+                var notification = new Notification
+                {
+                    RecipientId = targetUserId,
+                    Message = alertText,
+                    Type = NotificationType.StatusChanged, // تم التعديل لتتوافق مع الأنواع المعرفة لديك
+                    IsRead = false,
+                    CreatedAt = DateTime.UtcNow
+                };
+
+                await _repo.SaveNotificationAsync(notification);
+
+                // إرسال الإشعار الفوري (SignalR) للمجموعة وللمستخدم بدقة
+                string labGroupId = $"Lab_{order.AssignedLabId.Value}";
+
+                await _hubContext.Clients.Group(labGroupId).SendAsync("ReceiveOrderNotification", alertText);
+                await _hubContext.Clients.User(targetUserId.ToString()).SendAsync("ReceiveOrderNotification", alertText);
+                // ==========================================
+
+                return (true, "تم إرسال الرد للمخبر بنجاح.");
+            }
+            catch (Exception ex)
+            {
+                return (false, $"حدث خطأ داخلي أثناء معالجة الرد: {ex.Message}");
+            }
+        }
     }
 }
+

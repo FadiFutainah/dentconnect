@@ -442,6 +442,43 @@ namespace DentalLab.Api.Controllers
                 return BadRequest(new { message = ex.Message });
             }
         }
+        [HttpDelete("admin/delete-post/{postId}")]
+        [Authorize(Roles = "Admin")] 
+        public async Task<IActionResult> DeletePostByAdmin(int postId)
+        {
+            var (success, error) = await _blogService.DeletePostByAdminAsync(postId);
+            if (!success)
+            {
+                return BadRequest(new { message = error });
+            }
+
+            return Ok(new { message = "تم حذف المنشور بواسطة الأدمن بنجاح وإرسال الإشعار للمستخدم." });
+        }
+        //[Authorize(Roles = "Admin")]
+        //[HttpDelete("Dentist/delete-post/{postId}")]
+        //public async Task<IActionResult> DeleteBlogPost(int id)
+        //{
+        //    try
+        //    {
+        //        int doctorId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+
+        //        var result = await _blogService.DeleteDoctorBlogPostAsync(id, doctorId);
+
+        //        return Ok(new { message = "تم حذف المنشور بنجاح" });
+        //    }
+        //    catch (KeyNotFoundException ex)
+        //    {
+        //        return NotFound(new { message = ex.Message });
+        //    }
+        //    catch (UnauthorizedAccessException ex)
+        //    {
+        //        return StatusCode(StatusCodes.Status403Forbidden, new { message = ex.Message });
+        //    }
+        //    catch (Exception ex)
+        //    {
+        //        return BadRequest(new { message = ex.Message });
+        //    }
+        //}
     }
 
 }
