@@ -273,6 +273,6 @@ app.MapHub<NotificationHub>("/notificationHub").RequireAuthorization();
 
 app.MapControllers();
 
-await AdminSeeder.SeedAsync(app.Services);
+// await AdminSeeder.SeedAsync(app.Services);
 
 app.Run();
