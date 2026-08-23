@@ -18,5 +18,6 @@ namespace DentalLab.Api.Repositories
         Task<List<object>> GetAvailableLabsAsync(int? currentUserId = null);
         Task<object?> GetLabFullDetailsAsync(int labId, int? currentUserId = null);
         Task<List<LabRatingChartDto>> GetLabsRatingChartDataAsync();
+        Task<bool> UpdateLabAverageRatingAsync(int labId);
     }
 }

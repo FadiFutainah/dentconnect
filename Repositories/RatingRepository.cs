@@ -36,6 +36,28 @@ namespace DentalLab.Api.Repositories
             return await _context.Users.FindAsync(userId);
         }
 
+        public async Task<bool> UpdateLabAverageRatingAsync(int labId)
+        {
+            var lab = await _context.Labs
+                .Include(l => l.Ratings)
+                .FirstOrDefaultAsync(l => l.Id == labId);
+
+            if (lab == null) return false;
+
+            var validRatings = lab.Ratings.Where(r => r.Overall > 0).ToList();
+
+            if (validRatings.Any())
+            {
+                lab.AverageRating = Math.Round(validRatings.Average(r => (double)r.Overall), 2);
+            }
+            else
+            {
+                lab.AverageRating = 0;
+            }
+
+            return await _context.SaveChangesAsync() > 0;
+        }
+
         private async Task<List<int>> GetConnectedLabIdsAsync(int? currentUserId)
         {
             if (!currentUserId.HasValue) return new List<int>();
@@ -64,9 +86,7 @@ namespace DentalLab.Api.Repositories
                     Phone = lab.Owner.Phone,
                     lab.Owner.ProfilePictureUrl,
                     IsConnected = currentUserId.HasValue && connectedLabIds.Contains(lab.Id),
-                    AverageRating = lab.Ratings.Any(r => r.Overall > 0)
-                                    ? lab.Ratings.Where(r => r.Overall > 0).Average(r => r.Overall)
-                                    : lab.AverageRating,
+                    lab.AverageRating,
                     RatingsCount = lab.Ratings.Count
                 })
                 .OrderByDescending(l => l.AverageRating)
@@ -92,9 +112,7 @@ namespace DentalLab.Api.Repositories
                     Phone = lab.Owner.Phone,
                     lab.Owner.ProfilePictureUrl,
                     IsConnected = currentUserId.HasValue && connectedLabIds.Contains(lab.Id),
-                    AverageRating = lab.Ratings.Any(r => r.Overall > 0)
-                                    ? lab.Ratings.Where(r => r.Overall > 0).Average(r => r.Overall)
-                                    : lab.AverageRating,
+                    lab.AverageRating,
                     RatingsCount = lab.Ratings.Count,
                     Availability = lab.Availability.ToString()
                 })
@@ -120,9 +138,7 @@ namespace DentalLab.Api.Repositories
                     Phone = lab.Owner.Phone,
                     lab.Owner.ProfilePictureUrl,
                     IsConnected = currentUserId.HasValue && connectedLabIds.Contains(lab.Id),
-                    AverageRating = lab.Ratings.Any(r => r.Overall > 0)
-                                    ? lab.Ratings.Where(r => r.Overall > 0).Average(r => r.Overall)
-                                    : lab.AverageRating,
+                    lab.AverageRating,
                     RatingsCount = lab.Ratings.Count,
                     lab.HasScanVisitService
                 })
@@ -150,9 +166,7 @@ namespace DentalLab.Api.Repositories
                     Phone = lab.Owner.Phone,
                     lab.Owner.ProfilePictureUrl,
                     IsConnected = currentUserId.HasValue && connectedLabIds.Contains(lab.Id),
-                    AverageRating = lab.Ratings.Any(r => r.Overall > 0)
-                                    ? lab.Ratings.Where(r => r.Overall > 0).Average(r => r.Overall)
-                                    : lab.AverageRating,
+                    lab.AverageRating,
                     RatingsCount = lab.Ratings.Count,
                     lab.HasScanVisitService,
                     Availability = lab.Availability.ToString()
@@ -208,7 +222,7 @@ namespace DentalLab.Api.Repositories
 
                     RatingSummary = new
                     {
-                        AverageOverall = lab.Ratings.Any() ? lab.Ratings.Average(r => r.Overall) : lab.AverageRating,
+                        AverageOverall = lab.AverageRating,
                         AverageQuality = lab.Ratings.Any() ? lab.Ratings.Average(r => r.Quality) : 0,
                         AverageTimeCommitment = lab.Ratings.Any() ? lab.Ratings.Average(r => r.TimeCommitment) : 0,
                         TotalReviews = lab.Ratings.Count
@@ -241,7 +255,6 @@ namespace DentalLab.Api.Repositories
                 .FirstOrDefaultAsync();
         }
 
-
         public async Task<List<LabRatingChartDto>> GetLabsRatingChartDataAsync()
         {
             return await _context.Labs
@@ -250,9 +263,7 @@ namespace DentalLab.Api.Repositories
                 {
                     LabId = lab.Id,
                     LabName = lab.Owner.NamePlace ?? lab.Owner.Name,
-                    AverageOverallRating = lab.Ratings.Any(r => r.Overall > 0)
-                                           ? lab.Ratings.Where(r => r.Overall > 0).Average(r => (double)r.Overall)
-                                           : lab.AverageRating,
+                    AverageOverallRating = lab.AverageRating,
                     AverageQualityRating = lab.Ratings.Any(r => r.Quality > 0)
                                            ? lab.Ratings.Where(r => r.Quality > 0).Average(r => (double)r.Quality)
                                            : 0,
@@ -261,7 +272,7 @@ namespace DentalLab.Api.Repositories
                                                   : 0,
                     TotalReviews = lab.Ratings.Count
                 })
-                .OrderByDescending(l => l.AverageOverallRating) // ترتبيها تنازلياً حسب الأعلى تقييماً للمخطط البياني
+                .OrderByDescending(l => l.AverageOverallRating)
                 .ToListAsync();
         }
     }

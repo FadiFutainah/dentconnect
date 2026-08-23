@@ -82,6 +82,19 @@ namespace DentalLab.Api.Controllers
             return Ok(labs);
         }
 
+        [Authorize(Roles = "Admin")]
+        [HttpGet("chart-data")]
+        public async Task<IActionResult> GetLabsRatingChart()
+        {
+            var chartData = await _ratingService.GetLabsRatingChartDataAsync();
+
+            return Ok(new
+            {
+                count = chartData.Count,
+                data = chartData
+            });
+        }
+
         private int GetUserId() => int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value!);
 
         private int? GetUserIdOrDefault()
@@ -95,16 +108,5 @@ namespace DentalLab.Api.Controllers
             }
             return null;
         }
-        [Authorize(Roles = "Admin")]
-        [HttpGet("chart-data")]
-        public async Task<IActionResult> GetLabsRatingChart()
-        {
-            var chartData = await _ratingService.GetLabsRatingChartDataAsync();
-
-            return Ok(new
-            {
-                count = chartData.Count,
-                data = chartData
-            });
-        } }
     }
+}

@@ -283,18 +283,10 @@ public class CaseOrderRepository : ICaseOrderRepository
 
     public async Task<List<object>> GetOrdersByDentistAndLabAsync(int dentistId, int labId)
     {
-        // 1. جلب التقييم الذي وضعه هذا الطبيب لهذا المخبر (إن وجد)
-        var myRating = await _context.Ratings
-            .Where(r => r.ReviewerId == dentistId && r.LabId == labId)
-            .Select(r => new
-            {
-                r.Id,
-                r.Overall,
-                r.TimeCommitment,
-                r.Quality,
-                r.Comment,
-                r.CreatedAt
-            })
+        // 1. جلب متوسط تقييم المخبر كـ float
+        var labAverageRating = await _context.Labs
+            .Where(l => l.Id == labId)
+            .Select(l => (float)l.AverageRating)
             .FirstOrDefaultAsync();
 
         // 2. جلب قائمة الطلبيات المشتركة بينهما مع كامل التفاصيل
@@ -337,13 +329,14 @@ public class CaseOrderRepository : ICaseOrderRepository
             })
             .ToListAsync();
 
-        // 3. دمج البيانات بداخل List<object> متوافقة تماماً مع الـ Interface
+        // 3. دمج البيانات بداخل List<object>
         return new List<object>
     {
         new
         {
             DentistId = dentistId,
-            MyRating = myRating,
+            LabId = labId,
+            LabAverageRating = labAverageRating,
             Orders = orders
         }
     };
