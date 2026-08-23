@@ -97,8 +97,17 @@ namespace DentalLab.Api.Services
 
         private async Task SaveOrUpdate(Rating r)
         {
-            if (r.Id == 0) await _ratingRepository.AddRatingAsync(r);
-            else await _ratingRepository.UpdateRatingAsync(r);
+            if (r.Id == 0)
+            {
+                await _ratingRepository.AddRatingAsync(r);
+            }
+            else
+            {
+                await _ratingRepository.UpdateRatingAsync(r);
+            }
+
+            // تحديث متوسط التقييم للمخبر مباشرة في قاعدة البيانات
+            await _ratingRepository.UpdateLabAverageRatingAsync(r.LabId);
         }
 
         public async Task<List<object>> GetTopRatedLabsAsync(int? currentUserId = null)
@@ -132,6 +141,7 @@ namespace DentalLab.Api.Services
         {
             return await _ratingRepository.GetAvailableLabsAsync(currentUserId);
         }
+
         public async Task<List<LabRatingChartDto>> GetLabsRatingChartDataAsync()
         {
             return await _ratingRepository.GetLabsRatingChartDataAsync();
